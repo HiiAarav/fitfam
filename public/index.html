@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FitFam - Your AI-Powered Fitness Companion</title>
+    <script src="https://cdn.tailwindcss.com/3.4.1"></script>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { overscroll-behavior-y: contain; font-family: 'Inter', sans-serif; }
+        .bg-gradient-fitfam { background-image: linear-gradient(to right, #2DD4BF, #6D28D9); }
+    </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen">
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+        const API_URL = 'http://localhost:5000/api';
+
+        // API Helper
+        const api = {
+            async request(endpoint, method = 'GET', body = null) {
+                const options = {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                };
+                if (body) options.body = JSON.stringify(body);
+                const response = await fetch(`${API_URL}${endpoint}`, options);
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.message || 'An unknown error occurred.');
+                }
+                return response.json();
+            }
+        };
+
+        // Main App Component
+        function App() {
+            const [currentUser, setCurrentUser] = useState(null);
+            const [currentPage, setCurrentPage] = useState('Dashboard');
+            const [error, setError] = useState(null);
+            const [loading, setLoading] = useState(true);
+
+            useEffect(() => {
+                const storedUsername = localStorage.getItem('fitfamUser');
+                if (storedUsername) {
+                    setCurrentUser(storedUsername);
+                    setLoading(false);
+                } else {
+                    setLoading(false);
+                }
+            }, []);
+
+            const handleLogin = async (username, password, isNewUser = false) => {
+                try {
+                    setLoading(true);
+                    const endpoint = isNewUser ? '/users/register' : '/users/login';
+                    const user = await api.request(endpoint, 'POST', { username, password });
+                    setCurrentUser(user.username);
+                    localStorage.setItem('fitfamUser', user.username);
+                    setCurrentPage('Dashboard');
+                } catch (err) {
+                    setError(err.message);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleLogout = () => {
+                setCurrentUser(null);
+                localStorage.removeItem('fitfamUser');
+            };
+
+            if (loading && !error) {
+                return <div className="h-screen flex items-center justify-center bg-gray-900 text-cyan-400 text-xl font-bold">Loading FitFam...</div>;
+            }
+
+            return (
+                <div className="min-h-screen bg-gray-900">
+                    {error && <ErrorModal message={error} onClose={() => setError(null)} />}
+                    {!currentUser ? (
+                        <AuthPage onLogin={handleLogin} setError={setError} />
+                    ) : (
+                        <MainLayout currentPage={currentPage} setCurrentPage={setCurrentPage} username={currentUser} onLogout={handleLogout} setError={setError} />
+                    )}
+                </div>
+            );
+        }
+
+        // Auth Page Component
+        function AuthPage({ onLogin, setError }) {
+            const [username, setUsername] = useState('');
+            const [password, setPassword] = useState('');
+
+            const handleSubmit = (isNewUser) => (e) => {
+                e.preventDefault();
+                if (username.trim().length < 3) {
+                    setError("Username must be at least 3 characters long.");
+                    return;
+                }
+                if (password.trim().length < 6) {
+                    setError("Password must be at least 6 characters long.");
+                    return;
+                }
+                onLogin(username, password, isNewUser);
+            };
+
+            return (
+                <div className="h-screen flex flex-col items-center justify-center bg-gray-900 p-4">
+                    <h1 className="text-5xl font-bold text-cyan-400 mb-2">FitFam</h1>
+                    <p className="text-gray-400 mb-8">Your AI-Powered Fitness Companion</p>
+                    <div className="w-full max-w-sm space-y-4">
+                        <input
+                            type="text"
+                            value={username}
+                            onChange={(e) => setUsername(e.target.value)}
+                            placeholder="Enter your username"
+                            className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                        />
+                        <input
+                            type="password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="Enter your password"
+                            className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                        />
+                        <div className="flex space-x-4">
+                            <button onClick={handleSubmit(false)} className="w-full bg-cyan-500 hover:bg-cyan-600 text-white font-bold py-3 rounded-lg transition">Log In</button>
+                            <button onClick={handleSubmit(true)} className="w-full bg-gray-700 hover:bg-gray-600 text-white font-bold py-3 rounded-lg transition">Sign Up</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // Main Layout & Navigation
+        function MainLayout({ currentPage, setCurrentPage, username, onLogout, setError }) {
+            const renderPage = () => {
+                switch (currentPage) {
+                    case 'Dashboard': return <Dashboard username={username} setError={setError} />;
+                    case 'Workout': return <Workout username={username} setError={setError} />;
+                    case 'Yoga': return <Yoga username={username} setError={setError} />;
+                    case 'Diet': return <Diet username={username} setError={setError} />;
+                    case 'Profile': return <Profile username={username} onLogout={onLogout} setError={setError} />;
+                    default: return <Dashboard username={username} setError={setError} />;
+                }
+            };
+
+            return (
+                <div className="pb-20">
+                    {renderPage()}
+                    <BottomNavBar activePage={currentPage} onNavigate={setCurrentPage} />
+                </div>
+            );
+        }
+
+        function BottomNavBar({ activePage, onNavigate }) {
+            const navItems = ['Dashboard', 'Workout', 'Yoga', 'Diet', 'Profile'];
+            const iconSvg = {
+                Dashboard: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM10.5 15A2.25 2.25 0 0 1 12.75 12.75h2.25A2.25 2.25 0 0 1 17.25 15v2.25a2.25 2.25 0 0 1-2.25 2.25h-2.25a2.25 2.25 0 0 1-2.25-2.25V15ZM19.5 3.75A2.25 2.25 0 0 0 17.25 6v2.25a2.25 2.25 0 0 0 2.25 2.25h2.25a2.25 2.25 0 0 0 2.25-2.25V6a2.25 2.25 0 0 0-2.25-2.25h-2.25ZM19.5 12.75A2.25 2.25 0 0 0 17.25 15v2.25a2.25 2.25 0 0 0 2.25 2.25h2.25a2.25 2.25 0 0 0 2.25-2.25v-2.25a2.25 2.25 0 0 0-2.25-2.25h-2.25Z" /></svg>`,
+                Workout: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6"><path stroke-linecap="round" stroke-linejoin="round" d="M21 7.5l-9-5.25L3 7.5m18 0l-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9" /></svg>`,
+                Yoga: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9.75v6.75m0 0-3-3m3 3 3-3m-8.25 6h7.5m-7.5-6.75h7.5m-7.5-3.75h7.5" /><path stroke-linecap="round" stroke-linejoin="round" d="M9 16.5h6v-3h-6v3Z" /><path stroke-linecap="round" stroke-linejoin="round" d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z" /></svg>`,
+                Diet: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 3v1.5M10.5 16.5H4.5M18.75 9V3M19.5 16.5H13.5M21 12H3m14.25 5.25V21M18 10.5h3.75m-3.75 3.75h3.75m-9-3.75h3.75m-3.75 3.75h3.75M6 12h.75m1.5 0H7.5M1.5 12h.75m1.5 0h.75" /></svg>`,
+                Profile: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 18.75a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" /></svg>`
+            };
+
+            return (
+                <div className="fixed bottom-0 left-0 right-0 bg-gray-800 border-t border-gray-700 flex justify-around z-50">
+                    {navItems.map(item => (
+                        <button key={item} onClick={() => onNavigate(item)} className={`flex flex-col items-center justify-center p-3 w-full transition ${activePage === item ? 'text-cyan-400' : 'text-gray-400 hover:text-white'}`}>
+                            <span dangerouslySetInnerHTML={{ __html: iconSvg[item] }}></span>
+                            <span className="text-xs mt-1">{item}</span>
+                        </button>
+                    ))}
+                </div>
+            );
+        }
+
+        // Dashboard Component
+        function Dashboard({ username, setError }) {
+            const [data, setData] = useState(null);
+            const [loading, setLoading] = useState(true);
+            const [aiResponse, setAiResponse] = useState('');
+            const [aiGoal, setAiGoal] = useState(null);
+            const [aiLoading, setAiLoading] = useState(false);
+
+            useEffect(() => { fetchData(); }, [username]);
+
+            const fetchData = async () => {
+                try {
+                    setLoading(true);
+                    const userData = await api.request(`/users/${username}`);
+                    setData(userData);
+
+                    // Fetch AI goal suggestion (non-blocking, fail-silent)
+                    try {
+                        const thirtyDaysAgo = new Date();
+                        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+                        const goalResponse = await api.request('/ai/goals', 'POST', {
+                            workouts: (userData.workouts || []).filter(w => new Date(w.date) >= thirtyDaysAgo),
+                            meals: (userData.meals || []).filter(m => new Date(m.date) >= thirtyDaysAgo)
+                        });
+                        setAiGoal(goalResponse.result);
+                    } catch (err) {
+                        // Ignore AI goal errors on initial load to avoid blocking the dashboard
+                        console.warn('AI goal suggestion failed:', err.message);
+                    }
+                } catch (err) {
+                    setError(err.message);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleAiRequest = async (type) => {
+                try {
+                    setAiLoading(true);
+                    setAiResponse('');
+                    let endpoint;
+                    let payload;
+
+                    if (type === 'tip') {
+                        endpoint = '/ai/tip';
+                        payload = { activityCount: data.workouts.length + data.meals.length };
+                    } else {
+                        const sevenDaysAgo = new Date();
+                        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+                        endpoint = '/ai/report';
+                        payload = {
+                            workouts: data.workouts.filter(w => new Date(w.date) >= sevenDaysAgo),
+                            meals: data.meals.filter(m => new Date(m.date) >= sevenDaysAgo)
+                        };
+                    }
+                    
+                    const response = await api.request(endpoint, 'POST', payload);
+                    setAiResponse(response.result);
+                } catch (err) {
+                    setError(err.message);
+                } finally {
+                    setAiLoading(false);
+                }
+            };
+
+            if (loading) return <div className="p-4 flex justify-center items-center h-screen text-lg">Loading Dashboard...</div>;
+            if (!data) return <div className="p-4 flex justify-center items-center h-screen text-red-400">Could not load data.</div>;
+
+            const currentWeight = data.user.weightHistory[data.user.weightHistory.length - 1]?.weight || 'N/A';
+            const weightData = data.user.weightHistory.map(w => ({ date: new Date(w.date).toLocaleDateString(), weight: w.weight }));
+
+            return (
+                <div className="p-4 space-y-6">
+                    <h1 className="text-3xl font-bold text-cyan-400">Welcome, {username}</h1>
+                    
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-center">
+                        <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                            <p className="text-sm text-gray-400">Current Weight</p>
+                            <p className="text-2xl font-bold mt-1">{currentWeight} kg</p>
+                        </div>
+                        <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                            <p className="text-sm text-gray-400">Total Workouts</p>
+                            <p className="text-2xl font-bold mt-1">{data.workouts.length}</p>
+                        </div>
+                        <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                            <p className="text-sm text-gray-400">Meals Tracked</p>
+                            <p className="text-2xl font-bold mt-1">{data.meals.length}</p>
+                        </div>
+                        <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                            <p className="text-sm text-gray-400">Login Streak</p>
+                            <p className="text-2xl font-bold mt-1">{data.user.loginStreak} 🔥</p>
+                        </div>
+                        <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                            <p className="text-sm text-gray-400">Longest Streak</p>
+                            <p className="text-2xl font-bold mt-1">{data.user.longestStreak} 🏆</p>
+                        </div>
+                    </div>
+
+                    {aiGoal && (
+                        <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                            <h2 className="text-lg font-semibold mb-2">Your Weekly Goal</h2>
+                            <p className="text-sm text-gray-300">{aiGoal.goal} ({aiGoal.type})</p>
+                        </div>
+                    )}
+
+                    <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                        <h2 className="text-lg font-semibold mb-2">Weight Progress</h2>
+                        {weightData.length > 1 ? <WeightChart data={weightData} /> : <p className="text-gray-400 text-sm">Log at least two weights to see a chart.</p>}
+                    </div>
+
+                    <div className="bg-gray-800 p-4 rounded-lg shadow-md space-y-4">
+                        <h2 className="text-lg font-semibold">AI Assistant</h2>
+                        <div className="flex flex-col sm:flex-row space-y-2 sm:space-y-0 sm:space-x-4">
+                            <button onClick={() => handleAiRequest('tip')} className="flex-1 bg-cyan-600 hover:bg-cyan-700 p-3 rounded-lg font-bold transition">Get Tip</button>
+                            <button onClick={() => handleAiRequest('report')} className="flex-1 bg-purple-600 hover:bg-purple-700 p-3 rounded-lg font-bold transition">Weekly Report</button>
+                        </div>
+                        {(aiLoading || aiResponse) && (
+                            <div className="bg-gray-700 p-3 rounded-lg mt-4 shadow-inner">
+                                {aiLoading ? (
+                                    <div className="animate-pulse text-gray-400">AI is thinking...</div>
+                                ) : (
+                                    <div className="text-sm whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: aiResponse.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br/>') }}></div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
+        // Workout Component
+        function Workout({ username, setError }) {
+            const [workouts, setWorkouts] = useState([]);
+            const [exercise, setExercise] = useState('Bench Press');
+            const [sets, setSets] = useState(3);
+            const [reps, setReps] = useState(10);
+            const [aiGoal, setAiGoal] = useState('Build Muscle');
+            const [aiLevel, setAiLevel] = useState('Intermediate');
+            const [aiWorkout, setAiWorkout] = useState(null);
+            const [loading, setLoading] = useState(false);
+
+            const exerciseList = ["Bench Press", "Squat", "Deadlift", "Overhead Press", "Pull Up", "Dumbbell Curl", "Treadmill Run"];
+
+            useEffect(() => {
+                const fetchWorkouts = async () => {
+                    const data = await api.request(`/users/${username}`);
+                    setWorkouts(data.workouts);
+                };
+                fetchWorkouts();
+            }, [username]);
+
+            const handleLogWorkout = async (e) => {
+                e.preventDefault();
+                try {
+                    const newWorkout = await api.request(`/activities/${username}`, 'POST', {
+                        type: 'workout',
+                        data: { exercise, sets, reps }
+                    });
+                    setWorkouts([newWorkout, ...workouts]);
+                } catch (err) {
+                    setError(err.message);
+                }
+            };
+
+            const handleGenerateWorkout = async () => {
+                try {
+                    setLoading(true);
+                    setAiWorkout(null);
+                    const response = await api.request('/ai/workout', 'POST', { goal: aiGoal, level: aiLevel });
+                    setAiWorkout(response.result);
+                } catch (err) {
+                    setError(err.message);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleAddAiWorkout = async () => {
+                try {
+                    const formattedData = { exercises: aiWorkout };
+                    await api.request(`/activities/${username}`, 'POST', { type: 'workout', data: formattedData });
+                    const data = await api.request(`/users/${username}`);
+                    setWorkouts(data.workouts);
+                    setAiWorkout(null);
+                } catch (err) {
+                    setError(err.message);
+                }
+            };
+
+            const handleShare = async (workoutId) => {
+                try {
+                    await api.request(`/workouts/${workoutId}/share`, 'PUT');
+                    setWorkouts(workouts.map(w => w._id === workoutId ? { ...w, shared: true } : w));
+                } catch (err) {
+                    setError(err.message);
+                }
+            };
+
+            return (
+                <div className="p-4 space-y-6">
+                    <h1 className="text-3xl font-bold text-cyan-400">Workout Log</h1>
+                    
+                    <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                        <h2 className="text-lg font-semibold mb-2">Log a New Workout</h2>
+                        <form onSubmit={handleLogWorkout} className="space-y-3">
+                            <label className="block">
+                                <span className="text-gray-400">Exercise</span>
+                                <select value={exercise} onChange={(e) => setExercise(e.target.value)} className="w-full mt-1 p-2 bg-gray-700 rounded-lg">
+                                    {exerciseList.map(ex => <option key={ex} value={ex}>{ex}</option>)}
+                                </select>
+                            </label>
+                            <label className="block">
+                                <span className="text-gray-400">Sets</span>
+                                <input type="number" value={sets} onChange={(e) => setSets(e.target.value)} min="1" className="w-full mt-1 p-2 bg-gray-700 rounded-lg" />
+                            </label>
+                            <label className="block">
+                                <span className="text-gray-400">Reps</span>
+                                <input type="number" value={reps} onChange={(e) => setReps(e.target.value)} min="1" className="w-full mt-1 p-2 bg-gray-700 rounded-lg" />
+                            </label>
+                            <button type="submit" className="w-full bg-cyan-500 hover:bg-cyan-600 p-3 rounded-lg font-bold transition">Log Workout</button>
+                        </form>
+                    </div>
+
+                    <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                        <h2 className="text-lg font-semibold mb-2">AI Workout Generator</h2>
+                        <div className="space-y-3">
+                            <label className="block">
+                                <span className="text-gray-400">Goal</span>
+                                <select value={aiGoal} onChange={(e) => setAiGoal(e.target.value)} className="w-full mt-1 p-2 bg-gray-700 rounded-lg">
+                                    <option>Build Muscle</option>
+                                    <option>Lose Weight</option>
+                                    <option>Improve Endurance</option>
+                                    <option>General Fitness</option>
+                                </select>
+                            </label>
+                            <label className="block">
+                                <span className="text-gray-400">Level</span>
+                                <select value={aiLevel} onChange={(e) => setAiLevel(e.target.value)} className="w-full mt-1 p-2 bg-gray-700 rounded-lg">
+                                    <option>Beginner</option>
+                                    <option>Intermediate</option>
+                                    <option>Advanced</option>
+                                </select>
+                            </label>
+                        </div>
+                        <button onClick={handleGenerateWorkout} disabled={loading} className="w-full bg-purple-600 hover:bg-purple-700 p-3 rounded-lg font-bold transition mt-4 disabled:bg-gray-500">
+                            {loading ? 'Generating...' : 'Generate Plan'}
+                        </button>
+                        {aiWorkout && (
+                            <div className="mt-4 bg-gray-700 p-3 rounded-lg shadow-inner">
+                                <h3 className="font-bold mb-2 text-purple-400">Your AI-Generated Plan:</h3>
+                                <ul className="list-disc list-inside space-y-1">
+                                    {aiWorkout.map((ex, i) => <li key={i}>{ex.exercise}: {ex.sets} sets of {ex.reps} reps</li>)}
+                                </ul>
+                                <button onClick={handleAddAiWorkout} className="w-full mt-3 bg-green-600 hover:bg-green-700 p-2 rounded-lg font-bold transition">Add to My Log</button>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="space-y-3">
+                        <h2 className="text-xl font-semibold">History</h2>
+                        {workouts.length > 0 ? workouts.map(w => (
+                            <div key={w._id} className="bg-gray-800 p-3 rounded-lg flex justify-between items-center shadow-md">
+                                <div>
+                                    <p className="font-bold">{w.exercise}</p>
+                                    <p className="text-sm text-gray-400">{w.sets} sets x {w.reps} reps on {new Date(w.date).toLocaleDateString()}</p>
+                                </div>
+                                <button onClick={() => handleShare(w._id)} disabled={w.shared} className="bg-blue-600 hover:bg-blue-700 px-3 py-1 rounded-lg text-sm font-bold disabled:bg-gray-600 disabled:text-gray-400 transition">
+                                    {w.shared ? 'Shared' : 'Share'}
+                                </button>
+                            </div>
+                        )) : <p className="text-gray-400 text-sm">No workouts logged yet.</p>}
+                    </div>
+                </div>
+            );
+        }
+
+        // Yoga Component
+        function Yoga({ username, setError }) {
+            const [routines, setRoutines] = useState([]);
+            const [focus, setFocus] = useState('Flexibility');
+            const [duration, setDuration] = useState(15);
+            const [aiRoutine, setAiRoutine] = useState(null);
+            const [loading, setLoading] = useState(false);
+
+            useEffect(() => {
+                const fetchRoutines = async () => {
+                    const data = await api.request(`/users/${username}`);
+                    setRoutines(data.yogaRoutines);
+                };
+                fetchRoutines();
+            }, [username]);
+
+            const handleGenerateRoutine = async () => {
+                try {
+                    setLoading(true);
+                    setAiRoutine(null);
+                    const response = await api.request('/ai/yoga', 'POST', { focus, duration });
+                    setAiRoutine(response.result);
+                } catch (err) {
+                    setError(err.message);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleSaveRoutine = async () => {
+                try {
+                    const newRoutine = await api.request(`/activities/${username}`, 'POST', {
+                        type: 'yoga',
+                        data: { focus, duration, routine: aiRoutine }
+                    });
+                    setRoutines([newRoutine, ...routines]);
+                    setAiRoutine(null);
+                } catch (err) {
+                    setError(err.message);
+                }
+            };
+
+            return (
+                <div className="p-4 space-y-6">
+                    <h1 className="text-3xl font-bold text-cyan-400">Yoga & Wellness</h1>
+                    
+                    <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                        <h2 className="text-lg font-semibold mb-2">AI Yoga Planner</h2>
+                        <div className="space-y-3">
+                            <label className="block">
+                                <span className="text-gray-400">Focus Area</span>
+                                <select value={focus} onChange={(e) => setFocus(e.target.value)} className="w-full mt-1 p-2 bg-gray-700 rounded-lg">
+                                    <option>Flexibility</option>
+                                    <option>Strength</option>
+                                    <option>Relaxation</option>
+                                    <option>Balance</option>
+                                </select>
+                            </label>
+                            <label className="block">
+                                <span className="text-gray-400">Duration (mins)</span>
+                                <input type="number" value={duration} onChange={(e) => setDuration(e.target.value)} min="5" max="60" className="w-full mt-1 p-2 bg-gray-700 rounded-lg" />
+                            </label>
+                        </div>
+                        <button onClick={handleGenerateRoutine} disabled={loading} className="w-full bg-purple-600 hover:bg-purple-700 p-3 rounded-lg font-bold transition mt-4 disabled:bg-gray-500">
+                            {loading ? 'Planning...' : 'Generate Routine'}
+                        </button>
+                        {aiRoutine && (
+                            <div className="mt-4 bg-gray-700 p-3 rounded-lg shadow-inner">
+                                <h3 className="font-bold mb-2 text-purple-400">Your Custom Routine:</h3>
+                                {aiRoutine.map((pose, i) => (
+                                    <div key={i} className="mb-3 border-b border-gray-600 last:border-b-0 pb-2">
+                                        <p className="font-semibold">{pose.pose} <span className="text-sm text-gray-400">({pose.duration_seconds}s)</span></p>
+                                        <p className="text-sm text-gray-300">{pose.description}</p>
+                                    </div>
+                                ))}
+                                <button onClick={handleSaveRoutine} className="w-full mt-3 bg-green-600 hover:bg-green-700 p-2 rounded-lg font-bold transition">Save to History</button>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="space-y-3">
+                        <h2 className="text-xl font-semibold">Yoga History</h2>
+                        {routines.length > 0 ? routines.map(r => (
+                            <div key={r._id} className="bg-gray-800 p-3 rounded-lg shadow-md">
+                                <p className="font-bold">{r.focus} - {r.duration} mins</p>
+                                <p className="text-sm text-gray-400">Saved on {new Date(r.date).toLocaleDateString()}</p>
+                            </div>
+                        )) : <p className="text-gray-400 text-sm">No yoga routines saved yet.</p>}
+                    </div>
+                </div>
+            );
+        }
+
+        // Diet Component
+        function Diet({ username, setError }) {
+            const [meals, setMeals] = useState([]);
+            const [description, setDescription] = useState('');
+            const [aiAnalysis, setAiAnalysis] = useState(null);
+            const [aiPlan, setAiPlan] = useState(null);
+            const [loading, setLoading] = useState(false);
+
+            useEffect(() => {
+                const fetchMeals = async () => {
+                    const data = await api.request(`/users/${username}`);
+                    setMeals(data.meals);
+                };
+                fetchMeals();
+            }, [username]);
+
+            const handleAnalyzeMeal = async (e) => {
+                e.preventDefault();
+                if (description.trim() === '') {
+                    setError("Please enter a meal description.");
+                    return;
+                }
+                try {
+                    setLoading(true);
+                    setAiAnalysis(null);
+                    const response = await api.request('/ai/meal', 'POST', { description });
+                    setAiAnalysis(response.result);
+                } catch (err) {
+                    setError(err.message);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleSaveMeal = async () => {
+                try {
+                    const mealData = { ...aiAnalysis, description };
+                    const newMeal = await api.request(`/activities/${username}`, 'POST', { type: 'meal', data: mealData });
+                    setMeals([newMeal, ...meals]);
+                    setAiAnalysis(null);
+                    setDescription('');
+                } catch (err) {
+                    setError(err.message);
+                }
+            };
+
+            const handleSuggestPlan = async () => {
+                try {
+                    setLoading(true);
+                    setAiPlan(null);
+                    const goal = "balanced diet";
+                    const response = await api.request('/ai/dietplan', 'POST', { goal });
+                    setAiPlan(response.result);
+                } catch (err) {
+                    setError(err.message);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            return (
+                <div className="p-4 space-y-6">
+                    <h1 className="text-3xl font-bold text-cyan-400">Diet Tracker</h1>
+
+                    <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                        <h2 className="text-lg font-semibold mb-2">Log a Meal</h2>
+                        <form onSubmit={handleAnalyzeMeal} className="space-y-3">
+                            <textarea
+                                value={description}
+                                onChange={(e) => setDescription(e.target.value)}
+                                placeholder="e.g., Grilled chicken with quinoa and steamed broccoli"
+                                className="w-full h-24 p-2 bg-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                            ></textarea>
+                            <button type="submit" disabled={loading} className="w-full bg-cyan-500 hover:bg-cyan-600 p-3 rounded-lg font-bold transition disabled:bg-gray-500">
+                                {loading ? 'Analyzing...' : 'Analyze with AI'}
+                            </button>
+                        </form>
+                        {aiAnalysis && (
+                            <div className="mt-4 bg-gray-700 p-3 rounded-lg shadow-inner">
+                                <h3 className="font-bold mb-2 text-cyan-400">AI Analysis: {aiAnalysis.name}</h3>
+                                <p>Calories: <span className="font-bold">{aiAnalysis.calories}</span> kcal</p>
+                                <p>Protein: <span className="font-bold">{aiAnalysis.protein}</span>g, Carbs: <span className="font-bold">{aiAnalysis.carbs}</span>g, Fats: <span className="font-bold">{aiAnalysis.fats}</span>g</p>
+                                <button onClick={handleSaveMeal} className="w-full mt-3 bg-green-600 hover:bg-green-700 p-2 rounded-lg font-bold transition">Save Meal</button>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                        <h2 className="text-lg font-semibold mb-2">Need Inspiration?</h2>
+                        <button onClick={handleSuggestPlan} disabled={loading} className="w-full bg-purple-600 hover:bg-purple-700 p-3 rounded-lg font-bold transition disabled:bg-gray-500">
+                            {loading && !aiAnalysis ? 'Suggesting...' : 'AI Diet Plan'}
+                        </button>
+                        {aiPlan && (
+                            <div className="mt-4 bg-gray-700 p-3 rounded-lg text-sm whitespace-pre-wrap shadow-inner" dangerouslySetInnerHTML={{ __html: aiPlan.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br/>') }}></div>
+                        )}
+                    </div>
+
+                    <div className="space-y-3">
+                        <h2 className="text-xl font-semibold">History</h2>
+                        {meals.length > 0 ? meals.map(m => (
+                            <div key={m._id} className="bg-gray-800 p-3 rounded-lg shadow-md">
+                                <p className="font-bold">{m.name} (~{m.calories} kcal)</p>
+                                <p className="text-sm text-gray-400">{m.description}</p>
+                            </div>
+                        )) : <p className="text-gray-400 text-sm">No meals logged yet.</p>}
+                    </div>
+                </div>
+            );
+        }
+
+        // Profile Component
+        function Profile({ username, onLogout, setError }) {
+            const [data, setData] = useState(null);
+            const [feed, setFeed] = useState([]);
+            const [leaderboard, setLeaderboard] = useState([]);
+            const [loading, setLoading] = useState(true);
+            const [weight, setWeight] = useState('');
+            const [waist, setWaist] = useState('');
+            const [chest, setChest] = useState('');
+            const [arms, setArms] = useState('');
+            const [pbExercise, setPbExercise] = useState('');
+            const [pbWeight, setPbWeight] = useState('');
+
+            useEffect(() => {
+                const fetchData = async () => {
+                    try {
+                        setLoading(true);
+                        const [userData, feedData, leaderboardData] = await Promise.all([
+                            api.request(`/users/${username}`),
+                            api.request('/community/feed'),
+                            api.request('/community/leaderboard')
+                        ]);
+                        setData(userData);
+                        setFeed(feedData);
+                        setLeaderboard(leaderboardData);
+                    } catch (err) {
+                        setError(err.message);
+                    } finally {
+                        setLoading(false);
+                    }
+                };
+                fetchData();
+            }, [username]);
+
+            const handleLogWeight = async (e) => {
+                e.preventDefault();
+                if (!weight) {
+                    setError("Please enter a weight.");
+                    return;
+                }
+                try {
+                    await api.request(`/data/${username}`, 'POST', { type: 'weight', data: { weight: Number(weight) } });
+                    const userData = await api.request(`/users/${username}`);
+                    setData(userData);
+                    setWeight('');
+                } catch (err) {
+                    setError(err.message);
+                }
+            };
+
+            const handleLogMeasurements = async (e) => {
+                e.preventDefault();
+                if (!waist || !chest || !arms) {
+                    setError("Please enter all measurements.");
+                    return;
+                }
+                try {
+                    await api.request(`/data/${username}`, 'POST', {
+                        type: 'measurements',
+                        data: { waist: Number(waist), chest: Number(chest), arms: Number(arms) }
+                    });
+                    const userData = await api.request(`/users/${username}`);
+                    setData(userData);
+                    setWaist('');
+                    setChest('');
+                    setArms('');
+                } catch (err) {
+                    setError(err.message);
+                }
+            };
+
+            const handleLogPb = async (e) => {
+                e.preventDefault();
+                if (!pbExercise || !pbWeight) {
+                    setError("Please enter exercise and weight.");
+                    return;
+                }
+                try {
+                    await api.request(`/data/${username}`, 'POST', {
+                        type: 'pb',
+                        data: { exercise: pbExercise, weight: Number(pbWeight) }
+                    });
+                    const userData = await api.request(`/users/${username}`);
+                    setData(userData);
+                    setPbExercise('');
+                    setPbWeight('');
+                } catch (err) {
+                    setError(err.message);
+                }
+            };
+
+            if (loading) return <div className="p-4 flex justify-center items-center h-screen text-lg">Loading Profile...</div>;
+            if (!data) return <div className="p-4 flex justify-center items-center h-screen text-red-400">Could not load data.</div>;
+
+            return (
+                <div className="p-4 space-y-6">
+                    <div className="flex justify-between items-center">
+                        <h1 className="text-3xl font-bold text-cyan-400">{username}'s Profile</h1>
+                        <button onClick={onLogout} className="bg-red-600 hover:bg-red-700 px-4 py-2 rounded-lg font-bold transition">Log Out</button>
+                    </div>
+
+                    <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                        <h2 className="text-lg font-semibold mb-2">Log Weight</h2>
+                        <form onSubmit={handleLogWeight} className="space-y-3">
+                            <input
+                                type="number"
+                                value={weight}
+                                onChange={(e) => setWeight(e.target.value)}
+                                placeholder="Weight (kg)"
+                                className="w-full p-2 bg-gray-700 rounded-lg"
+                            />
+                            <button type="submit" className="w-full bg-cyan-500 hover:bg-cyan-600 p-2 rounded-lg font-bold transition">Log Weight</button>
+                        </form>
+                    </div>
+
+                    <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                        <h2 className="text-lg font-semibold mb-2">Log Measurements</h2>
+                        <form onSubmit={handleLogMeasurements} className="space-y-3">
+                            <input
+                                type="number"
+                                value={waist}
+                                onChange={(e) => setWaist(e.target.value)}
+                                placeholder="Waist (cm)"
+                                className="w-full p-2 bg-gray-700 rounded-lg"
+                            />
+                            <input
+                                type="number"
+                                value={chest}
+                                onChange={(e) => setChest(e.target.value)}
+                                placeholder="Chest (cm)"
+                                className="w-full p-2 bg-gray-700 rounded-lg"
+                            />
+                            <input
+                                type="number"
+                                value={arms}
+                                onChange={(e) => setArms(e.target.value)}
+                                placeholder="Arms (cm)"
+                                className="w-full p-2 bg-gray-700 rounded-lg"
+                            />
+                            <button type="submit" className="w-full bg-cyan-500 hover:bg-cyan-600 p-2 rounded-lg font-bold transition">Log Measurements</button>
+                        </form>
+                    </div>
+
+                    <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                        <h2 className="text-lg font-semibold mb-2">Log Personal Best</h2>
+                        <form onSubmit={handleLogPb} className="space-y-3">
+                            <input
+                                type="text"
+                                value={pbExercise}
+                                onChange={(e) => setPbExercise(e.target.value)}
+                                placeholder="Exercise (e.g., Bench Press)"
+                                className="w-full p-2 bg-gray-700 rounded-lg"
+                            />
+                            <input
+                                type="number"
+                                value={pbWeight}
+                                onChange={(e) => setPbWeight(e.target.value)}
+                                placeholder="Weight (kg)"
+                                className="w-full p-2 bg-gray-700 rounded-lg"
+                            />
+                            <button type="submit" className="w-full bg-cyan-500 hover:bg-cyan-600 p-2 rounded-lg font-bold transition">Log PB</button>
+                        </form>
+                    </div>
+
+                    <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                        <h2 className="text-lg font-semibold mb-2">My Stats</h2>
+                        <p className="text-sm text-gray-400">Personal Bests:</p>
+                        {data.user.personalBests.length > 0 ? (
+                            <ul className="list-disc list-inside space-y-1">
+                                {data.user.personalBests.map((pb, i) => (
+                                    <li key={i}>{pb.exercise}: {pb.weight} kg</li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <p className="text-gray-400 text-sm">No personal bests logged yet.</p>
+                        )}
+                        <p className="text-sm text-gray-400 mt-2">Measurements:</p>
+                        {data.user.bodyMeasurements.length > 0 ? (
+                            <ul className="list-disc list-inside space-y-1">
+                                {data.user.bodyMeasurements.map((m, i) => (
+                                    <li key={i}>Waist: {m.waist} cm, Chest: {m.chest} cm, Arms: {m.arms} cm ({new Date(m.date).toLocaleDateString()})</li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <p className="text-gray-400 text-sm">No measurements logged yet.</p>
+                        )}
+                    </div>
+
+                    <div className="bg-gray-800 p-4 rounded-lg shadow-md">
+                        <h2 className="text-lg font-semibold mb-2">Community Leaderboard <span className="text-sm text-gray-400">(Last 30 Days)</span></h2>
+                        {leaderboard.length > 0 ? (
+                            <ol className="list-decimal list-inside space-y-2">
+                                {leaderboard.map((user, i) => <li key={i}><strong>{user.username}</strong> - {user.workoutCount} workouts</li>)}
+                            </ol>
+                        ) : <p className="text-gray-400 text-sm">No activity yet.</p>}
+                    </div>
+
+                    <div className="space-y-3">
+                        <h2 className="text-xl font-semibold">Community Feed</h2>
+                        {feed.length > 0 ? feed.map(w => (
+                            <div key={w._id} className="bg-gray-800 p-3 rounded-lg shadow-md">
+                                <p><strong className="text-cyan-400">{w.username}</strong> completed <span className="font-bold">{w.exercise}</span></p>
+                                <p className="text-sm text-gray-400">{w.sets} sets x {w.reps} reps</p>
+                            </div>
+                        )) : <p className="text-gray-400 text-sm">The community feed is empty. Share a workout!</p>}
+                    </div>
+                </div>
+            );
+        }
+
+        // Error Modal
+        function ErrorModal({ message, onClose }) {
+            return (
+                <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50">
+                    <div className="bg-gray-800 rounded-lg p-6 w-11/12 max-w-sm text-center border border-red-500 shadow-lg">
+                        <h2 className="text-xl font-bold text-red-500 mb-4">Error</h2>
+                        <p className="text-gray-300 mb-6">{message}</p>
+                        <button onClick={onClose} className="bg-cyan-500 hover:bg-cyan-600 text-white font-bold py-2 px-6 rounded-lg transition">Close</button>
+                    </div>
+                </div>
+            );
+        }
+
+        // Weight Chart
+        function WeightChart({ data }) {
+            const chartRef = useRef(null);
+            const chartInstance = useRef(null);
+
+            useEffect(() => {
+                if (chartInstance.current) chartInstance.current.destroy();
+                const ctx = chartRef.current.getContext('2d');
+                chartInstance.current = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: data.map(d => d.date),
+                        datasets: [{
+                            label: 'Weight (kg)',
+                            data: data.map(d => d.weight),
+                            backgroundColor: 'rgba(34, 211, 238, 0.6)',
+                            borderColor: 'rgba(34, 211, 238, 1)',
+                            borderWidth: 1,
+                            borderRadius: 5,
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            y: { beginAtZero: false, grid: { color: 'rgba(156, 163, 175, 0.2)' }, ticks: { color: '#9ca3af' } },
+                            x: { grid: { color: 'rgba(156, 163, 175, 0.2)' }, ticks: { color: '#9ca3af' } }
+                        },
+                        plugins: { legend: { labels: { color: '#9ca3af' } } }
+                    }
+                });
+                return () => {
+                    if (chartInstance.current) chartInstance.current.destroy();
+                };
+            }, [data]);
+
+            return <div style={{ height: '250px' }}><canvas ref={chartRef}></canvas></div>;
+        }
+
+        const container = document.getElementById('root');
+        const root = ReactDOM.createRoot(container);
+        root.render(<App />);
+    </script>
+</body>
+</html>
